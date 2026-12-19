@@ -2,8 +2,10 @@ const express = require("express");
 const { body, param, query, validationResult } = require("express-validator");
 
 const Alert = require("../models/Alert");
+const User = require("../models/User");
 const auth = require("../middleware/auth");
 const { computeDueAt } = require("../utils/sla");
+const { assertTransition } = require("../utils/stateMachine");
 
 const router = express.Router();
 
@@ -29,6 +31,10 @@ function validate(req, res, next) {
     });
   }
   next();
+}
+
+function notFound(res, message, code = "NOT_FOUND") {
+  return res.status(404).json({ error: { message, code } });
 }
 
 function requiredString(field, label) {
@@ -87,6 +93,38 @@ const listRules = [
 
 const idRules = [param("id").isMongoId().withMessage("Invalid alert id")];
 
+const statusRules = [
+  ...idRules,
+  body("status")
+    .exists()
+    .withMessage("Status is required")
+    .bail()
+    .isString()
+    .withMessage("Status must be a string")
+    .bail()
+    .isIn(STATUSES)
+    .withMessage(`Status must be one of: ${STATUSES.join(", ")}`),
+];
+
+// assignedTo must be present; null means "unassign", otherwise a Mongo id
+const assignRules = [
+  ...idRules,
+  body("assignedTo")
+    .exists()
+    .withMessage("assignedTo is required (user id or null)")
+    .bail()
+    .if((value) => value !== null)
+    .isMongoId()
+    .withMessage("assignedTo must be a valid user id or null"),
+];
+
+const commentRules = [
+  ...idRules,
+  requiredString("note", "Note")
+    .isLength({ min: 1, max: 500 })
+    .withMessage("Note must be 1-500 characters"),
+];
+
 router.post("/", createRules, validate, async (req, res, next) => {
   try {
     const { title, description, service, severity } = req.body;
@@ -134,13 +172,116 @@ router.get("/:id", idRules, validate, async (req, res, next) => {
   try {
     const alert = await Alert.findById(req.params.id).populate(POPULATE_USERS);
 
-    if (!alert) {
-      return res.status(404).json({
-        error: { message: "Alert not found", code: "NOT_FOUND" },
+    if (!alert) return notFound(res, "Alert not found");
+
+    res.status(200).json({ alert });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/alerts/:id/status
+router.patch("/:id/status", statusRules, validate, async (req, res, next) => {
+  try {
+    const newStatus = req.body.status;
+
+    const alert = await Alert.findById(req.params.id);
+    if (!alert) return notFound(res, "Alert not found");
+
+    const oldStatus = alert.status;
+
+    // State machine is the single source of truth for allowed transitions
+    try {
+      assertTransition(oldStatus, newStatus);
+    } catch (transitionErr) {
+      return res.status(400).json({
+        error: { message: transitionErr.message, code: "INVALID_TRANSITION" },
       });
     }
 
+    alert.status = newStatus;
+    if (newStatus === "resolved") alert.resolvedAt = new Date();
+    if (newStatus === "open") alert.resolvedAt = null; // reopen
+
+    alert.timeline.push({
+      action: "status_changed",
+      from: oldStatus,
+      to: newStatus,
+      by: req.user.id,
+    });
+
+    await alert.save();
+    await alert.populate(POPULATE_USERS);
+
     res.status(200).json({ alert });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/alerts/:id/assign
+router.patch("/:id/assign", assignRules, validate, async (req, res, next) => {
+  try {
+    const { assignedTo } = req.body; // user id string or null
+
+    const alert = await Alert.findById(req.params.id);
+    if (!alert) return notFound(res, "Alert not found");
+
+    if (assignedTo !== null) {
+      const user = await User.findById(assignedTo).select("_id");
+      if (!user) return notFound(res, "User not found", "USER_NOT_FOUND");
+    }
+
+    const oldAssigned = alert.assignedTo || null;
+
+    alert.assignedTo = assignedTo;
+    alert.timeline.push({
+      action: "assigned",
+      from: oldAssigned,
+      to: assignedTo,
+      by: req.user.id,
+    });
+
+    await alert.save();
+    await alert.populate(POPULATE_USERS);
+
+    res.status(200).json({ alert });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/alerts/:id/comments
+router.post("/:id/comments", commentRules, validate, async (req, res, next) => {
+  try {
+    const alert = await Alert.findById(req.params.id);
+    if (!alert) return notFound(res, "Alert not found");
+
+    alert.timeline.push({
+      action: "commented",
+      by: req.user.id,
+      note: req.body.note, // already trimmed by requiredString
+    });
+
+    await alert.save();
+    await alert.populate(POPULATE_USERS);
+
+    res.status(201).json({ alert });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/alerts/:id/timeline
+router.get("/:id/timeline", idRules, validate, async (req, res, next) => {
+  try {
+    const alert = await Alert.findById(req.params.id)
+      .select("timeline")
+      .populate("timeline.by", USER_FIELDS); // name + email only, never passwordHash
+
+    if (!alert) return notFound(res, "Alert not found");
+
+    res.status(200).json({ timeline: alert.timeline });
   } catch (err) {
     next(err);
   }
