@@ -1,25 +1,9 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { AuthProvider, useAuth } from "./context/AuthContext";
+import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
-
-// TEMPORARY placeholder with a logout button so we can test auth.
-// Replaced when the real Board is built.
-function BoardPlaceholder() {
-  const { user, logout } = useAuth();
-  return (
-    <div className="p-6 space-y-3">
-      <div>Board (coming soon) — signed in as {user?.name}</div>
-      <button
-        onClick={logout}
-        className="rounded bg-gray-800 px-3 py-1 text-white text-sm"
-      >
-        Logout (temporary)
-      </button>
-    </div>
-  );
-}
+import Board from "./pages/Board";
 
 export default function App() {
   return (
@@ -33,7 +17,7 @@ export default function App() {
             path="/board"
             element={
               <ProtectedRoute>
-                <BoardPlaceholder />
+                <Board />
               </ProtectedRoute>
             }
           />
