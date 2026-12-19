@@ -4,6 +4,8 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Board from "./pages/Board";
+import AlertDetail from "./pages/AlertDetail";
+import Dashboard from "./pages/Dashboard";
 
 export default function App() {
   return (
@@ -25,7 +27,7 @@ export default function App() {
             path="/alerts/:id"
             element={
               <ProtectedRoute>
-                <div className="p-6">AlertDetail (coming soon)</div>
+                <AlertDetail />
               </ProtectedRoute>
             }
           />
@@ -33,7 +35,7 @@ export default function App() {
             path="/dashboard"
             element={
               <ProtectedRoute>
-                <div className="p-6">Dashboard (coming soon)</div>
+                <Dashboard />
               </ProtectedRoute>
             }
           />
