@@ -2,6 +2,7 @@ const express = require("express");
 const cors = require("cors");
 
 const authRoutes = require("./routes/auth");
+const alertRoutes = require("./routes/alerts");
 const errorHandler = require("./middleware/errorHandler");
 
 const app = express();
@@ -14,8 +15,8 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/alerts", alertRoutes);
 
-// Must be the last middleware so it catches errors from everything above
 app.use(errorHandler);
 
 module.exports = app;
