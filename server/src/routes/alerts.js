@@ -13,9 +13,12 @@ const SEVERITIES = Alert.schema.path("severity").enumValues;
 const STATUSES = Alert.schema.path("status").enumValues;
 
 const USER_FIELDS = "name email";
+// Used on every alert response. timeline.by is populated so the timeline
+// is self-contained: { _id, name, email }, never a bare id.
 const POPULATE_USERS = [
   { path: "assignedTo", select: USER_FIELDS },
   { path: "createdBy", select: USER_FIELDS },
+  { path: "timeline.by", select: USER_FIELDS },
 ];
 router.use(auth);
 
@@ -227,18 +230,28 @@ router.patch("/:id/assign", assignRules, validate, async (req, res, next) => {
     const alert = await Alert.findById(req.params.id);
     if (!alert) return notFound(res, "Alert not found");
 
+    // New assignee: also confirms the user exists
+    let newName = null;
     if (assignedTo !== null) {
-      const user = await User.findById(assignedTo).select("_id");
+      const user = await User.findById(assignedTo).select("name");
       if (!user) return notFound(res, "User not found", "USER_NOT_FOUND");
+      newName = user.name;
     }
 
-    const oldAssigned = alert.assignedTo || null;
+    // Previous assignee's name (null if unassigned or the user no longer exists)
+    let oldName = null;
+    if (alert.assignedTo) {
+      const prevUser = await User.findById(alert.assignedTo).select("name");
+      oldName = prevUser ? prevUser.name : null;
+    }
 
+    // alert.assignedTo still stores the real ObjectId (or null)
     alert.assignedTo = assignedTo;
+    // Timeline stores names, so entries stay readable on their own
     alert.timeline.push({
       action: "assigned",
-      from: oldAssigned,
-      to: assignedTo,
+      from: oldName,
+      to: newName,
       by: req.user.id,
     });
 
