@@ -144,9 +144,7 @@ Open `client/.env` and set the API address:
 ```
 VITE_API_URL=http://localhost:5000/api
 ```
- 
-> The real `.env` files are never committed. Only the `.env.example` templates are.
- 
+  
 ## 6. Running the Application
  
 Start the backend and frontend in two terminals.
