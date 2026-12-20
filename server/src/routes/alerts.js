@@ -234,7 +234,7 @@ router.patch("/:id/assign", assignRules, validate, async (req, res, next) => {
     let newName = null;
     if (assignedTo !== null) {
       const user = await User.findById(assignedTo).select("name");
-      if (!user) return notFound(res, "User not found", "USER_NOT_FOUND");
+      if (!user) return notFound(res, "User not found");
       newName = user.name;
     }
 
